@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CyberGuard AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  </head>
+  <body class="bg-gray-50">
+    <div id="root"></div>
+
+    <script>
+      const e = React.createElement;
+
+      const API_BASE = localStorage.getItem('api_base') || 'http://localhost:8000';
+      const API_KEY = localStorage.getItem('api_key') || '1DT22014825';
+
+      function useInput(init='') {
+        const [v, setV] = React.useState(init);
+        return { value: v, onChange: (ev) => setV(ev.target.value), set: setV };
+      }
+
+      function Card({ title, children }) {
+        return e('div', { className: 'bg-white p-6 rounded-xl shadow border' }, [
+          e('h3', { className: 'text-xl font-semibold mb-4' }, title),
+          children,
+        ]);
+      }
+
+      function TextModule() {
+        const input = useInput('');
+        const [res, setRes] = React.useState(null);
+        const [loading, setLoading] = React.useState(false);
+        async function analyze() {
+          setLoading(true); setRes(null);
+          const formData = new FormData();
+          formData.append('text', input.value);
+          const r = await fetch(`${API_BASE}/api/analyze/text`, {
+            method: 'POST',
+            headers: { 'x-api-key': API_KEY },
+            body: formData
+          });
+          setRes(await r.json()); setLoading(false);
+        }
+        return e(Card, { title: 'Detect Text Bullying' }, [
+          e('textarea', { className: 'w-full border rounded p-2 h-28', ...input }),
+          e('button', { onClick: analyze, className: 'mt-3 px-4 py-2 bg-blue-600 text-white rounded' }, loading ? 'Analyzing...' : 'Analyze'),
+          res && e('div', { className: 'mt-3 text-sm' }, `Label: ${res.label} | Confidence: ${res.confidence}`)
+        ]);
+      }
+
+      function ImageModule() {
+        const [file, setFile] = React.useState(null);
+        const [res, setRes] = React.useState(null);
+        const [loading, setLoading] = React.useState(false);
+        async function analyze() {
+          if (!file) return;
+          setLoading(true); setRes(null);
+          const fd = new FormData();
+          fd.append('file', file);
+          const r = await fetch(`${API_BASE}/api/analyze/image`, { method: 'POST', headers: { 'x-api-key': API_KEY }, body: fd });
+          setRes(await r.json()); setLoading(false);
+        }
+        return e(Card, { title: 'Detect Image Bullying' }, [
+          e('input', { type: 'file', accept: 'image/*', onChange: (ev) => setFile(ev.target.files?.[0] || null) }),
+          e('button', { onClick: analyze, className: 'mt-3 px-4 py-2 bg-blue-600 text-white rounded' }, loading ? 'Analyzing...' : 'Analyze'),
+          res && e('div', { className: 'mt-3 text-sm' }, `Label: ${res.label} | Confidence: ${res.confidence}`)
+        ]);
+      }
+
+      function VideoModule() {
+        const [file, setFile] = React.useState(null);
+        const [res, setRes] = React.useState(null);
+        const [loading, setLoading] = React.useState(false);
+        async function analyze() {
+          if (!file) return;
+          setLoading(true); setRes(null);
+          const fd = new FormData();
+          fd.append('file', file);
+          const r = await fetch(`${API_BASE}/api/analyze/video`, { method: 'POST', headers: { 'x-api-key': API_KEY }, body: fd });
+          setRes(await r.json()); setLoading(false);
+        }
+        return e(Card, { title: 'Detect Deepfake' }, [
+          e('input', { type: 'file', accept: 'video/*', onChange: (ev) => setFile(ev.target.files?.[0] || null) }),
+          e('button', { onClick: analyze, className: 'mt-3 px-4 py-2 bg-blue-600 text-white rounded' }, loading ? 'Analyzing...' : 'Analyze'),
+          res && e('div', { className: 'mt-3 text-sm' }, `Label: ${res.label} | Confidence: ${res.confidence}`)
+        ]);
+      }
+
+      function AdModule() {
+        const input = useInput('');
+        const [img, setImg] = React.useState(null);
+        const [res, setRes] = React.useState(null);
+        const [loading, setLoading] = React.useState(false);
+        async function analyze() {
+          setLoading(true); setRes(null);
+          const body = { text: input.value };
+          if (img) {
+            const b64 = await new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.readAsDataURL(img);
+            });
+            body.image_base64 = b64;
+          }
+          const r = await fetch(`${API_BASE}/api/moderate/ad`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': API_KEY }, body: JSON.stringify(body)
+          });
+          setRes(await r.json()); setLoading(false);
+        }
+        return e(Card, { title: 'Check Ad Safety' }, [
+          e('textarea', { className: 'w-full border rounded p-2 h-20', ...input }),
+          e('input', { type: 'file', accept: 'image/*', className: 'mt-2', onChange: (ev) => setImg(ev.target.files?.[0] || null) }),
+          e('button', { onClick: analyze, className: 'mt-3 px-4 py-2 bg-blue-600 text-white rounded' }, loading ? 'Analyzing...' : 'Analyze'),
+          res && e('div', { className: 'mt-3 text-sm' }, `Action: ${res.action} | Reason: ${res.reason} | Confidence: ${res.confidence}`)
+        ]);
+      }
+
+      function Header() {
+        const [apiBase, setApiBase] = React.useState(API_BASE);
+        const [apiKey, setApiKey] = React.useState(API_KEY);
+        function save() {
+          localStorage.setItem('api_base', apiBase);
+          localStorage.setItem('api_key', apiKey);
+          location.reload();
+        }
+        return e('div', { className: 'bg-white border-b sticky top-0 z-10' }, [
+          e('div', { className: 'max-w-5xl mx-auto p-4 flex flex-wrap items-center gap-3' }, [
+            e('div', { className: 'text-2xl font-bold text-blue-600' }, 'CyberGuard AI'),
+            e('input', { className: 'border p-2 rounded flex-1 min-w-[200px]', placeholder: 'API Base (http://localhost:8000)', value: apiBase, onChange: (e2) => setApiBase(e2.target.value) }),
+            e('input', { className: 'border p-2 rounded flex-1 min-w-[200px]', placeholder: 'API Key', value: apiKey, onChange: (e2) => setApiKey(e2.target.value) }),
+            e('button', { onClick: save, className: 'px-4 py-2 bg-green-600 text-white rounded' }, 'Save')
+          ])
+        ]);
+      }
+
+      function App() {
+        return e('div', null, [
+          e(Header),
+          e('main', { className: 'max-w-5xl mx-auto p-6 grid md:grid-cols-2 gap-6' }, [
+            e(TextModule), e(ImageModule), e(VideoModule), e(AdModule)
+          ])
+        ]);
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(e(App));
+    </script>
+  </body>
+  </html>
+

@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CyberGuard AI</title>
+    <style>
+      body { font-family: ui-sans-serif, system-ui; width: 320px; padding: 12px; }
+      label { display:block; margin-top:8px; font-weight:600; }
+      input { width:100%; padding:6px; }
+      button { margin-top:10px; padding:8px 12px; background:#2563eb; color:#fff; border:none; border-radius:6px; cursor:pointer; }
+    </style>
+  </head>
+  <body>
+    <h2>CyberGuard AI</h2>
+    <p>Configure backend connection for moderation.</p>
+    <label>API Base URL</label>
+    <input id="apiBase" placeholder="http://localhost:8000" />
+    <label>API Key</label>
+    <input id="apiKey" placeholder="your secret api key" />
+    <button id="saveBtn">Save</button>
+    <script src="popup.js"></script>
+  </body>
+  </html>
+

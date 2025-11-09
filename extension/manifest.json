@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "CyberGuard AI Ad Moderator",
+  "version": "1.0.0",
+  "description": "Detect and hide offensive or misleading ads in real-time.",
+  "permissions": [
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess",
+    "storage",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "base", "enabled": true, "path": "rules/dnr_base.json" }
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "CyberGuard AI",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "utils/heuristics.js",
+        "content/shim_injector.js",
+        "content/content_main.js",
+        "content/video_guard.js",
+        "content/site_adapters/youtube.js",
+        "content/site_adapters/twitch.js"
+      ],
+      "css": ["styles/content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "ui/options.html"
+}
+

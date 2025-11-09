@@ -1,0 +1,8 @@
+[
+  { "id": 20001, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "ad" } },
+  { "id": 20002, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "sponsor" } },
+  { "id": 20003, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "promo" } },
+  { "id": 20004, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "track" } },
+  { "id": 20005, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "impression" } }
+]
+

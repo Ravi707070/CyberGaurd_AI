@@ -1,0 +1,16 @@
+torch
+transformers
+torchvision
+easyocr
+opencv-python
+fastapi
+uvicorn
+python-multipart
+pillow
+pandas
+numpy
+scikit-learn
+requests
+python-dotenv
+prometheus-client
+

@@ -1,0 +1,6 @@
+.ai-blocked{
+	filter: blur(6px) !important;
+	opacity: 0.5 !important;
+	transition: 0.2s ease;
+}
+
