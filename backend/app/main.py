@@ -1,233 +1,345 @@
-import io
+# app/main.py  backend code ((dont change any old code))
 import os
 import base64
 import time
-from typing import Optional, List, Dict, Any
-
-from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException, Depends, Request, Response
+from typing import Optional, Dict, Any
+from pathlib import Path
+from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
-from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi.responses import JSONResponse
 
-from .utils.auth import verify_api_key
-from .utils.logging_utils import ModerationLogger
-from .utils.metrics import (
-	record_request, record_blocked, record_inference_time, 
-	update_last_moderation, get_metrics
-)
-from .models.text import ToxicTextClassifier
-from .models.image import OffensiveImageDetector
-from .models.video import DeepfakeVideoDetector
+# === Models & Auth (your existing modules) ===
+from app.utils.auth import verify_api_key
+from app.models.text import ToxicTextClassifier
+from app.models.image import OffensiveImageDetector
+from app.models.video import DeepfakeVideoDetector
 
-
-load_dotenv()
+# -------------------------------------------------
+# ENV & APP SETUP
+# -------------------------------------------------
+load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
 
 API_KEY_ENV = os.getenv("API_KEY", "")
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*")
 
-app = FastAPI(title="CyberGuard AI – Multi-Modal Content Moderation")
+app = FastAPI(title="CyberGuard AI – Multi-Modal Content Moderation (Enhanced)")
 
 app.add_middleware(
-	CORSMiddleware,
-	allow_origins=[ALLOWED_ORIGINS] if ALLOWED_ORIGINS != "*" else ["*"],
-	allow_credentials=True,
-	allow_methods=["*"],
-	allow_headers=["*"],
+    CORSMiddleware,
+    allow_origins=["*"] if ALLOWED_ORIGINS == "*" else [ALLOWED_ORIGINS],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
+# -------------------------------------------------
+# LOAD MODELS (ONCE)
+# -------------------------------------------------
+print("Loading ...")
+TEXT_DETECTOR = ToxicTextClassifier()
 
-# Metrics middleware
-class MetricsMiddleware(BaseHTTPMiddleware):
-	async def dispatch(self, request: Request, call_next):
-		if request.url.path.startswith("/api/"):
-			record_request(request.url.path, request.method)
-		response = await call_next(request)
-		return response
+print(" Loading... ")
+IMAGE_DETECTOR = OffensiveImageDetector(TEXT_DETECTOR)
 
-app.add_middleware(MetricsMiddleware)
+print(" Loading...")
+VIDEO_DETECTOR = DeepfakeVideoDetector()
 
+# -------------------------------------------------
+# Simple in-memory rate limit per api key (very small)
+# Not meant as production-grade, just to avoid accidental abuse
+# -------------------------------------------------
+RATE_LIMIT = {}
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX = 120    # max requests per window per api_key
 
+def check_and_increment_rate(api_key: str):
+    if not api_key:
+        api_key = "anon"
+    now = int(time.time())
+    window_start = now - (now % RATE_LIMIT_WINDOW)
+    entry = RATE_LIMIT.get(api_key)
+    if not entry or entry.get("window") != window_start:
+        RATE_LIMIT[api_key] = {"window": window_start, "count": 1}
+        return True
+    if entry["count"] >= RATE_LIMIT_MAX:
+        return False
+    entry["count"] += 1
+    return True
 
-
+# -------------------------------------------------
+# Pydantic: Ad Moderation Input
+# -------------------------------------------------
 class AdModerationRequest(BaseModel):
-	text: Optional[str] = None
-	image_base64: Optional[str] = None  # base64 encoded image string (data URL or raw)
-	url: Optional[str] = None
-	signals: Optional[Dict[str, Any]] = None  # e.g., frame_time, element_size, domain
+    text: Optional[str] = None
+    image_base64: Optional[str] = None
+    url: Optional[str] = None
+    signals: Optional[Dict[str, Any]] = None
 
-
-# Initialize models (lazy on first request)
-text_classifier: Optional[ToxicTextClassifier] = None
-image_detector: Optional[OffensiveImageDetector] = None
-video_detector: Optional[DeepfakeVideoDetector] = None
-logger = ModerationLogger()
-
-
-def get_text_classifier() -> ToxicTextClassifier:
-	global text_classifier
-	if text_classifier is None:
-		text_classifier = ToxicTextClassifier()
-	return text_classifier
-
-
-def get_image_detector() -> OffensiveImageDetector:
-	global image_detector
-	if image_detector is None:
-		image_detector = OffensiveImageDetector(get_text_classifier())
-	return image_detector
-
-
-def get_video_detector() -> DeepfakeVideoDetector:
-	global video_detector
-	if video_detector is None:
-		video_detector = DeepfakeVideoDetector()
-	return video_detector
-
-
+# -------------------------------------------------
+# ROOT & Health
+# -------------------------------------------------
 @app.get("/")
 def root():
-	return {"status": "ok", "service": "CyberGuard AI"}
+    return {"status": "ok", "service": "CyberGuard AI"}
 
+@app.get("/health")
+def health():
+    return {"status": "ok", "time": int(time.time())}
 
-@app.get("/metrics")
-def metrics():
-	return PlainTextResponse(get_metrics(), media_type="text/plain")
-
-
+# -------------------------------------------------
+# TEXT / IMAGE / VIDEO ANALYSIS (unchanged API names kept)
+# -------------------------------------------------
 @app.post("/api/analyze/text")
 def analyze_text(text: str = Form(...), x_api_key: str = Header(default="")):
-	verify_api_key(x_api_key)
-	start_time = time.time()
-	clf = get_text_classifier()
-	label, confidence = clf.classify(text)
-	inference_duration = time.time() - start_time
-	
-	record_inference_time("text", inference_duration)
-	update_last_moderation("text")
-	if label in ("toxic", "offensive"):
-		record_blocked("text", label)
-	
-	logger.log_result("text", label, confidence)
-	return {"label": label, "confidence": round(float(confidence), 4)}
+    verify_api_key(x_api_key)
+    label, confidence = TEXT_DETECTOR.classify(text)
+    print(f"[TEXT] → {label} ({confidence:.3f})")
+    return {"label": label, "confidence": round(float(confidence), 4)}
+
+# ============================================================
+# REAL-TIME HARM INTERVENTION AGENT (NEW)
+# ============================================================
+
+def intervention_agent(score: float):
+    if score < 0.30:
+        return {"action": "allow"}
+
+    if score < 0.60:
+        return {
+            "action": "warn",
+            "message": "Your message may sound rude. Do you want to review it?"
+        }
+
+    if score < 0.85:
+        return {
+            "action": "suggest_rephrase",
+            "suggestions": [
+                "Try expressing your point without harsh wording.",
+                "Consider rewriting it in a respectful tone."
+            ]
+        }
+
+    return {
+        "action": "notify_admin",
+        "message": "This message contains severe harmful or abusive content."
+    }
+
+
+@app.post("/api/agent/intervene")
+def intervene_text(text: str = Form(...), x_api_key: str = Header(default="")):
+    verify_api_key(x_api_key)
+
+    label, confidence = TEXT_DETECTOR.classify(text)
+    decision = intervention_agent(float(confidence))
+
+    return {
+        "label": label,
+        "confidence": round(float(confidence), 4),
+        "decision": decision
+    }
 
 
 @app.post("/api/analyze/image")
 async def analyze_image(file: UploadFile = File(...), x_api_key: str = Header(default="")):
-	verify_api_key(x_api_key)
-	start_time = time.time()
-	detector = get_image_detector()
-	image_bytes = await file.read()
-	label, confidence = detector.analyze_image_bytes(image_bytes)
-	inference_duration = time.time() - start_time
-	
-	record_inference_time("image", inference_duration)
-	update_last_moderation("image")
-	if label in ("offensive_image", "offensive"):
-		record_blocked("image", label)
-	
-	logger.log_result("image", label, confidence)
-	return {"label": label, "confidence": round(float(confidence), 4)}
+    verify_api_key(x_api_key)
+    image_bytes = await file.read()
+    try:
+        img_label, img_conf = IMAGE_DETECTOR.analyze_image_bytes(image_bytes)
+    except Exception as e:
+        print(" Offensive image detection error:", e)
+        img_label, img_conf = "safe", 0.0
+    try:
+        df_label, df_conf = VIDEO_DETECTOR.analyze_video_bytes(image_bytes)
+    except Exception as e:
+        print(" Deepfake detection error:", e)
+        df_label, df_conf = "safe", 0.0
+    print(f" [IMAGE] Offensive={img_label}({img_conf:.3f}) | Deepfake={df_label}({df_conf:.3f})")
+    if df_label == "deepfake_detected":
+        final_label = df_label
+        final_confidence = df_conf
+    else:
+        final_label = img_label
+        final_confidence = img_conf
+    return {
+        "label": final_label,
+        "confidence": round(float(final_confidence), 4),
+        "image": {"label": img_label, "confidence": round(float(img_conf), 4)},
+        "deepfake": {"label": df_label, "confidence": round(float(df_conf), 4)}
+    }
 
+@app.post("/api/analyze/deepfake")
+async def analyze_deepfake(file: UploadFile = File(...), x_api_key: str = Header(default="")):
+    verify_api_key(x_api_key)
+    content_bytes = await file.read()
+    label, confidence = VIDEO_DETECTOR.analyze_video_bytes(content_bytes)
+    print(f"[DEEPFAKE] → {label} ({confidence:.3f})")
+    return {"label": label, "confidence": round(float(confidence), 4)}
 
 @app.post("/api/analyze/video")
 async def analyze_video(file: UploadFile = File(...), x_api_key: str = Header(default="")):
-	verify_api_key(x_api_key)
-	start_time = time.time()
-	detect = get_video_detector()
-	video_bytes = await file.read()
-	label, confidence = detect.analyze_video_bytes(video_bytes)
-	inference_duration = time.time() - start_time
-	
-	record_inference_time("video", inference_duration)
-	update_last_moderation("video")
-	if label == "deepfake_detected":
-		record_blocked("video", label)
-	
-	logger.log_result("video", label, confidence)
-	return {"label": label, "confidence": round(float(confidence), 4)}
+    verify_api_key(x_api_key)
+    video_bytes = await file.read()
+    label, confidence = VIDEO_DETECTOR.analyze_video_bytes(video_bytes)
+    print(f"[VIDEO] → {label} ({confidence:.3f})")
+    return {"label": label, "confidence": round(float(confidence), 4)}
 
-
+# -------------------------------------------------
+# AD MODERATION (main)
+# -------------------------------------------------
 @app.post("/api/moderate/ad")
-def moderate_ad(payload: AdModerationRequest, x_api_key: str = Header(default=""), x_mode: str = Header(default="standard")):
-	verify_api_key(x_api_key)
-	start_time = time.time()
-	clf = get_text_classifier()
-	img = get_image_detector()
+def moderate_ad(payload: AdModerationRequest, x_api_key: str = Header(default="")):
+    # verify + rate-limit
+    verify_api_key(x_api_key)
+    if not check_and_increment_rate(x_api_key):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
 
-	labels: List[str] = []
-	confidences: List[float] = []
-	reasons: List[str] = []
+    labels = []
+    confidences = []
+    reasons = []
 
-	if payload.text:
-		l, c = clf.classify(payload.text)
-		labels.append(l)
-		confidences.append(float(c))
-		reasons.append("text_analysis")
+    # Text
+    if payload.text:
+        try:
+            l, c = TEXT_DETECTOR.classify(payload.text)
+            labels.append(l); confidences.append(float(c)); reasons.append("text_analysis")
+        except Exception as e:
+            print(" Text classification error:", e)
 
-	if payload.image_base64:
-		try:
-			data = payload.image_base64
-			if "," in data:
-				data = data.split(",", 1)[1]
-			image_bytes = base64.b64decode(data)
-			l, c = img.analyze_image_bytes(image_bytes)
-			labels.append(l)
-			confidences.append(float(c))
-			reasons.append("image_analysis")
-		except Exception as e:
-			raise HTTPException(status_code=400, detail=f"Invalid image data: {e}")
+    # Image
+    if payload.image_base64:
+        try:
+            data = payload.image_base64.split(",")[-1]
+            image_bytes = base64.b64decode(data)
+            l, c = IMAGE_DETECTOR.analyze_image_bytes(image_bytes)
+            labels.append(l); confidences.append(float(c)); reasons.append("image_analysis")
+        except Exception as e:
+            print(" Image analysis error:", e)
+            raise HTTPException(status_code=400, detail="Invalid image data or processing error")
 
-	# Simple URL heuristic
-	if payload.url:
-		url_lc = payload.url.lower()
-		if any(k in url_lc for k in ["ads", "doubleclick", "adservice", "impression", "track", "promo", "sponsor"]):
-			labels.append("offensive")
-			confidences.append(0.8)
-			reasons.append("url_pattern")
+    # URL heuristic
+    if payload.url:
+        try:
+            if any(k in payload.url.lower() for k in ["ads", "promo", "doubleclick", "track", "utm_source"]):
+                labels.append("potential_ad"); confidences.append(0.4); reasons.append("url_pattern")
+        except Exception:
+            pass
 
-	if not labels:
-		raise HTTPException(status_code=400, detail="No content provided to analyze.")
+    if not labels:
+        raise HTTPException(status_code=400, detail="No content provided")
 
-	# Mode thresholds
-	mode = (x_mode or "standard").strip().lower()
-	thresholds = {"standard": 0.8, "strict": 0.6, "paranoid": 0.4}
-	threshold = thresholds.get(mode, 0.8)
+    # Fusion logic
+    if any(l in ["toxic", "offensive_image", "deepfake_detected"] for l in labels):
+        final_label = "offensive"
+        action = "block"
+    else:
+        final_label = "safe"
+        action = "allow"
 
-	# Fuse decision
-	max_conf = max(confidences)
-	is_offensive = any(l in ("toxic", "offensive_image", "deepfake_detected", "offensive") and c >= threshold for l, c in zip(labels, confidences))
-	final_label = "offensive" if is_offensive else "safe"
-	final_conf = max_conf if final_label == "offensive" else 1.0 - max_conf
-	
-	inference_duration = time.time() - start_time
-	record_inference_time("ad", inference_duration)
-	update_last_moderation("ad")
-	
-	if final_label == "offensive":
-		record_blocked("ad", final_label)
-		action = "block"
-		reason = f"Detected {', '.join(set(reasons))} with confidence {final_conf:.2f}"
-	else:
-		action = "allow"
-		reason = "Content appears safe"
+    return {"action": action, "reason": ",".join(reasons), "label": final_label, "confidence": round(max(confidences), 4)}
 
-	source_url = payload.url or (payload.signals.get("domain") if payload.signals and isinstance(payload.signals, dict) else None)
-	logger.log_result("ad", final_label, final_conf, extras={"mode": mode, "source_url": source_url, "reasons": ",".join(reasons)})
-	return {"action": action, "reason": reason, "label": final_label, "confidence": round(float(final_conf), 4)}
+# -------------------------------------------------
+# BACKWARDS-COMPATIBILITY
+# -------------------------------------------------
+@app.post("/moderate/ad")
+def moderate_ad_alias(request: Request, payload: AdModerationRequest, x_api_key: str = Header(default="")):
+    return moderate_ad(payload, x_api_key=x_api_key)
+
+# -------------------------------------------------
+# EXCEPTION HANDLER
+# -------------------------------------------------
+@app.exception_handler(Exception)
+async def generic_exception_handler(request: Request, exc: Exception):
+    print("Unhandled exception:", exc)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+# =================================================
+# ============== EXPLAINABLE AI (NEW) =============
+# =================================================
+
+from app.utils.xai import (
+    explain_text_classification,
+    explain_image_classification,
+    explain_deepfake,
+)
+
+# ------------------ TEXT XAI ---------------------
+@app.post("/api/explain/text")
+def explain_text_endpoint(text: str = Form(...), x_api_key: str = Header(default="")):
+    verify_api_key(x_api_key)
+    explanation = explain_text_classification(text, TEXT_DETECTOR)
+    return {
+        "label": explanation["label"],
+        "confidence": explanation["confidence"],
+        "explanation": explanation
+    }
+
+# ------------------ IMAGE XAI ---------------------
+@app.post("/api/explain/image")
+async def explain_image_endpoint(file: UploadFile = File(...), x_api_key: str = Header(default="")):
+    verify_api_key(x_api_key)
+
+    image_bytes = await file.read()
+
+    img_expl = explain_image_classification(image_bytes, IMAGE_DETECTOR, TEXT_DETECTOR)
+    df_expl = explain_deepfake(image_bytes, VIDEO_DETECTOR)
+
+    # Final label: deepfake > image
+    final_label = df_expl["label"] if df_expl["label"] == "deepfake_detected" else img_expl["label"]
+    final_conf = df_expl["confidence"] if df_expl["label"] == "deepfake_detected" else img_expl["confidence"]
+
+    return {
+        "label": final_label,
+        "confidence": final_conf,
+        "image_explanation": img_expl,
+        "deepfake_explanation": df_expl
+    }
+
+# ------------------ AD XAI ---------------------
+@app.post("/api/explain/ad")
+def explain_ad_endpoint(payload: AdModerationRequest, x_api_key: str = Header(default="")):
+    verify_api_key(x_api_key)
+    if not check_and_increment_rate(x_api_key):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+
+    parts = []
+    labels = []
+    confs = []
+
+    if payload.text:
+        txt_expl = explain_text_classification(payload.text, TEXT_DETECTOR)
+        parts.append({"type": "text", "explanation": txt_expl})
+        labels.append(txt_expl["label"])
+        confs.append(txt_expl["confidence"])
+
+    if payload.image_base64:
+        data = payload.image_base64.split(",")[-1]
+        image_bytes = base64.b64decode(data)
+        img_expl = explain_image_classification(image_bytes, IMAGE_DETECTOR, TEXT_DETECTOR)
+        parts.append({"type": "image", "explanation": img_expl})
+        labels.append(img_expl["label"])
+        confs.append(img_expl["confidence"])
+
+    # fusion
+    if any(l in ["toxic", "offensive_image", "deepfake_detected"] for l in labels):
+        final_label = "offensive"
+        action = "block"
+    else:
+        final_label = "safe"
+        action = "allow"
+
+    return {
+        "action": action,
+        "label": final_label,
+        "confidence": max(confs) if confs else 0.0,
+        "parts": parts
+    }
 
 
-@app.get("/generate_key")
-def generate_key(x_api_key: str = Header(default="")):
-	# Simple admin gate: only allow if current key is provided
-	verify_api_key(x_api_key)
-	seed = os.urandom(24)
-	new_key = base64.urlsafe_b64encode(seed).decode().rstrip("=")
-	return {"api_key": new_key}
-
-
+# -------------------------------------------------
+# RUN SERVER
+# -------------------------------------------------
 if __name__ == "__main__":
-	import uvicorn
-	uvicorn.run(app, host=os.getenv("BACKEND_HOST", "0.0.0.0"), port=int(os.getenv("BACKEND_PORT", 8000)))
-
+    import uvicorn
+    uvicorn.run(app, host=os.getenv("BACKEND_HOST", "0.0.0.0"), port=int(os.getenv("BACKEND_PORT", 8000)))

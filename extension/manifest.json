@@ -2,43 +2,53 @@
   "manifest_version": 3,
   "name": "CyberGuard AI Ad Moderator",
   "version": "1.0.0",
-  "description": "Detect and hide offensive or misleading ads in real-time.",
+  "description": "AI-powered ad hiding, popup blocking, anti-scam protection, YouTube ad removal, and movie-site popup blocking.",
+
   "permissions": [
-    "declarativeNetRequest",
-    "declarativeNetRequestWithHostAccess",
     "storage",
     "activeTab",
     "scripting",
-    "alarms"
+    "tabs",
+    "webNavigation",
+    "alarms",
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess"
   ],
-  "host_permissions": ["<all_urls>"],
-  "declarative_net_request": {
-    "rule_resources": [
-      { "id": "base", "enabled": true, "path": "rules/dnr_base.json" }
-    ]
-  },
+
+  "host_permissions": [
+    "<all_urls>",
+    "http://localhost:8000/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+
   "background": {
     "service_worker": "background.js"
   },
-  "action": {
-    "default_title": "CyberGuard AI",
-    "default_popup": "popup.html"
+
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "base",
+        "enabled": true,
+        "path": "rules/dnr_base.json"
+      }
+    ]
   },
+
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CyberGuard AI"
+  },
+
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": [
-        "utils/heuristics.js",
-        "content/shim_injector.js",
-        "content/content_main.js",
-        "content/video_guard.js",
-        "content/site_adapters/youtube.js",
-        "content/site_adapters/twitch.js"
-      ],
+      "js": ["content.js"],
       "css": ["styles/content.css"],
       "run_at": "document_idle"
     }
   ],
+
   "options_page": "ui/options.html"
 }
-
