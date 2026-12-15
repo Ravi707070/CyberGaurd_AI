@@ -240,7 +240,7 @@ Logs are saved to `backend/logs/results.csv` with the following columns:
 - `timestamp`: ISO format timestamp
 - `content_type`: text, image, video, or ad
 - `label`: Detection label (toxic, safe, offensive_image, deepfake_detected, etc.)
-- `confidence`: Detection confidence (0.0 to 1.0)
+- `confidence`: Confidence score (0.0 to 1.0)
 - `mode`: Moderation mode (standard, strict, paranoid)
 - `source_url`: Source URL if provided
 - `reasons`: Comma-separated list of detection reasons
@@ -251,7 +251,7 @@ Logs are appended to the CSV file with each API request. The file is created aut
 
 ### Prometheus Integration
 
-The service exposes Prometheus metrics at `/metrics`. You can scrape these metrics with Prometheus and visualize them with Grafana.
+The service exposes Prometheus metrics at `/metrics`. You can scrape these metrics using Prometheus and visualize them with Grafana.
 
 ### Key Metrics
 
@@ -273,7 +273,7 @@ The service exposes Prometheus metrics at `/metrics`. You can scrape these metri
 ### AWS EC2
 
 1. Launch EC2 instance
-2. Install Python 3.10+
+2. Install Python 3.10+ and dependencies
 3. Clone repository
 4. Set environment variables
 5. Run with systemd or supervisor
