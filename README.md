@@ -107,6 +107,7 @@ curl -X POST "http://localhost:8000/api/analyze/text" \
 ```bash
 curl -X POST "http://localhost:8000/api/analyze/image" \
   -H "x-api-key: your_secret_key" \
+  -H "Content-Type: multipart/form-data" \
   -F "file=@image.jpg"
 ```
 
@@ -132,6 +133,7 @@ curl -X POST "http://localhost:8000/api/analyze/image" \
 ```bash
 curl -X POST "http://localhost:8000/api/analyze/video" \
   -H "x-api-key: your_secret_key" \
+  -H "Content-Type: multipart/form-data" \
   -F "file=@video.mp4"
 ```
 
@@ -309,6 +311,7 @@ The service exposes Prometheus metrics at `/metrics`. You can scrape these metri
 
 ## Contributors
 
+- [Ravi707070 — D Ravi Kiran](https://github.com/Ravi707070)
 - [Prem0100](https://github.com/Prem0100)
 - [danny0611](https://github.com/danny0611)
 
